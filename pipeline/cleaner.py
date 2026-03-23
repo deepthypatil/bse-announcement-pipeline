@@ -21,7 +21,7 @@ def process_dates(df):
 
     # parse datetime safely
     df["announced_at"] = pd.to_datetime(df["announced_at"], errors="coerce")
-
+    df = df.dropna(subset=["announced_at"])
     # DEBUG (important)
     print("\nNull dates:", df["announced_at"].isnull().sum())
 

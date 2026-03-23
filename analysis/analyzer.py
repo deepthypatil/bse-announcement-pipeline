@@ -1,15 +1,68 @@
 import json
-from groq import Groq
-from analysis.aggregator import run_aggregation
 import os
-
+import sqlite3
+import pandas as pd
+from groq import Groq
 from dotenv import load_dotenv
 
 load_dotenv()
 
-
 # -------- CONFIG --------
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+DB_PATH = "data/bse_pharma_announcements.db"
+
+
+# -------- LOAD CLEANED DATA --------
+def load_cleaned_data():
+    conn = sqlite3.connect(DB_PATH)
+    df = pd.read_sql_query("SELECT * FROM announcements_cleaned", conn)
+    conn.close()
+    return df
+
+
+# -------- 1. VOLUME COMPARISON --------
+def volume_comparison(df):
+    result = (
+        df.groupby(["company_name", "covid_period"])
+        .size()
+        .reset_index(name="count")
+        .sort_values(["company_name", "covid_period"])
+    )
+    return result
+
+
+# -------- 2. CATEGORY DISTRIBUTION --------
+def category_distribution(df):
+    result = (
+        df.groupby(["company_name", "category"])
+        .size()
+        .reset_index(name="count")
+        .sort_values(["company_name", "count"], ascending=[True, False])
+    )
+    return result
+
+
+# -------- 3. QUARTERLY TRENDS --------
+def quarterly_trends(df):
+    result = (
+        df.groupby(["company_name", "year", "quarter"])
+        .size()
+        .reset_index(name="count")
+        .sort_values(["company_name", "year", "quarter"])
+    )
+    return result
+
+
+# -------- MAIN AGGREGATION --------
+def run_aggregation():
+    df = load_cleaned_data()
+
+    vol = volume_comparison(df)
+    cat = category_distribution(df)
+    qtr = quarterly_trends(df)
+
+    return vol, cat, qtr
 
 
 # -------- CLEAN OUTPUT --------
@@ -18,12 +71,11 @@ def clean_json_output(text):
     return json.loads(text)
 
 
-# -------- MAIN --------
+# -------- MAIN ANALYSIS --------
 def run_analysis():
     vol, cat, qtr = run_aggregation()
 
-    # ✅ 1. FULL CONTROL IN PYTHON (NO LLM CALCULATIONS)
-
+    # ✅ Python-controlled summaries (NO LLM computation)
     vol_summary = vol.groupby("covid_period")["count"].sum().to_dict()
 
     top_categories = (
@@ -41,8 +93,7 @@ def run_analysis():
         .to_dict(orient="records")
     )
 
-    # ✅ 2. STRICT PROMPT (LLM = INTERPRETER ONLY)
-
+    # ✅ STRICT PROMPT
     prompt = f"""
 You are a senior data analyst.
 
@@ -78,7 +129,7 @@ OUTPUT FORMAT:
 }}
 """
 
-    # ✅ 3. CALL GROQ
+    # ✅ CALL GROQ
     response = client.chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=[{"role": "user", "content": prompt}],
@@ -87,8 +138,7 @@ OUTPUT FORMAT:
 
     insights = clean_json_output(response.choices[0].message.content)
 
-    # ✅ 4. FINAL OUTPUT (CONTROLLED STRUCTURE)
-
+    # ✅ FINAL STRUCTURED OUTPUT
     final_output = {
         "volume_comparison": vol_summary,
         "top_categories": top_categories,

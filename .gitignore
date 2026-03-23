@@ -1,2 +1,4 @@
+__pycache__/
+*.pyc
 .env
-bse_pharma_announcements.db
+.vscode/
